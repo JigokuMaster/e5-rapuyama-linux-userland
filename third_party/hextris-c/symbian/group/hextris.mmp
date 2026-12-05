@@ -1,0 +1,67 @@
+TARGET		hextris.exe
+TARGETTYPE      exe
+//CAPABILITY 	ReadUserData WriteUserData
+
+UID		0 0xE00038aa
+
+
+epocstacksize	  0x8000
+epocheapsize 0x5000 0x1000000
+
+
+#define OPENC OPENC
+
+SOURCEPATH	..\src
+SOURCE		sdlexe.cpp
+
+SOURCEPATH	..\..\core
+SOURCE 		hextris.c
+SOURCE		hx_font.c 
+SOURCE		hx_render.c
+
+SOURCEPATH	..\..\sdl12
+SOURCE		hx_sdl.c
+SOURCEPATH	..\data
+START RESOURCE	hextris.rss
+HEADER
+TARGETPATH	\resource\apps
+END
+
+
+SOURCEPATH	..\data
+START RESOURCE	hextris_reg.rss
+#ifdef winscw
+targetpath	\private\10003a3f\apps
+#else
+targetpath	\private\10003a3f\import\apps
+#endif
+END //resource
+
+SYSTEMINCLUDE	\epoc32\include 
+#ifdef OPENC
+MACRO OPENC
+SYSTEMINCLUDE	\epoc32\include\stdapis
+#else
+SYSTEMINCLUDE	\epoc32\include\libc
+#endif
+SYSTEMINCLUDE	\epoc32\include\SDL
+USERINCLUDE	..\..\core
+
+
+LIBRARY		euser.lib fbscli.lib ws32.lib  gdi.lib
+LIBRARY		mediaclientaudiostream.lib
+
+LIBRARY        avkon.lib efsrv.lib bafl.lib apparc.lib apgrfx.lib 
+LIBRARY        eikcore.lib cone.lib bitgdi.lib scdv.lib hal.lib
+LIBRARY        flogger.lib
+
+#ifdef OPENC
+LIBRARY   libc.lib
+LIBRARY	  libm.lib
+#else
+LIBRARY   estlib.lib 
+#endif
+
+STATICLIBRARY 	SDL.lib
+
+

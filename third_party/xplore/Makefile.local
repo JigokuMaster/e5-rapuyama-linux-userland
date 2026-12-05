@@ -1,0 +1,16 @@
+# E5 cross build settings. "make CROSS=" builds natively instead.
+CROSS     ?= $(HOST)-
+
+ifneq ($(CROSS),)
+SDK       ?= $(REPO)/_deps/$(HOST)/prefix
+SDLCONFIG ?= $(SDK)/bin/sdl-config
+CC        := $(CROSS)gcc
+CXX       := $(CROSS)g++
+ARCH      ?= -march=armv6zk -mtune=arm1176jzf-s -mfpu=vfp -mfloat-abi=softfp
+CXXFLAGS  ?= -Os $(ARCH)
+
+SDL_CFLAGS ?= $(shell $(SDLCONFIG) --cflags 2>/dev/null)
+SDL_LIBS   ?= $(shell $(SDLCONFIG) --libs 2>/dev/null || echo -lSDL)
+
+STATIC := 1
+endif

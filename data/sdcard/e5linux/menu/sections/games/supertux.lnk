@@ -1,0 +1,5 @@
+title=SuperTux
+description=Platform game
+icon=/sd/apps/supertux/supertux.png
+exec=/sd/apps/supertux/supertux
+home=/sd/apps/supertux

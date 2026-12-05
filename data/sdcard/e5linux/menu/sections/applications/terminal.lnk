@@ -1,0 +1,5 @@
+title=Terminal
+description=yaft terminal
+icon=/sd/menu/icons/terminal.png
+exec=/sd/system/bin/yaft
+home=/sd/data

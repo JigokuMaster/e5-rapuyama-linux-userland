@@ -1,0 +1,4 @@
+title=Network
+description=Wi-Fi and FTP
+exec=/sd/system/bin/e5-network
+home=/sd/data

@@ -1,0 +1,246 @@
+--- a/src/video/fbcon/SDL_fbvideo.c	2026-11-17 00:16:37.245208278 +0000
++++ b/src/video/fbcon/SDL_fbvideo.c	2026-11-17 00:17:04.647904219 +0000
+@@ -29,6 +29,7 @@
+ #include <unistd.h>
+ #include <sys/ioctl.h>
+ #include <sys/mman.h>
++#include <signal.h>
+ 
+ #ifndef HAVE_GETPAGESIZE
+ #include <asm/page.h>		/* For definition of PAGE_SIZE */
+@@ -164,6 +165,34 @@
+ /* Shadow buffer functions */
+ static FB_bitBlit FB_blit16;
+ static FB_bitBlit FB_blit16blocked;
++static FB_bitBlit FB_blitcopy;
++
++/* Multitasking support. Everything here is opt-in through environment
++   variables, with the stock behaviour as the default:
++
++   SDL_FBCON_SHADOW=1    draw into a RAM back buffer, copy to the real
++                         framebuffer only while this process is in front
++                         (any bpp; rotation still needs 16 bpp)
++   SDL_FBCON_KEEPMODE=1  never call FBIOPUT_VSCREENINFO, keep the current
++                         fb mode and let SDL convert to the requested bpp
++   SDL_FBCON_FBBPP=N     set the fb to N bpp whatever the app asked for
++                         (SDL converts to the app's bpp)
++   SDL_FBCON_SUSPEND=1   SIGUSR1 = "go to background": stop blitting at
++                         once, post focus loss, SIGSTOP self at the next
++                         SDL_PumpEvents; after SIGCONT reset input,
++                         repaint from the RAM back buffer, post focus gain
++*/
++volatile sig_atomic_t FB_suspend_req = 0;
++volatile sig_atomic_t FB_blit_ok = 1;
++static int FB_keepmode = 0;
++static int FB_fbbpp = 0;
++static int FB_copy_bpp = 0;
++
++static void FB_suspend_handler(int sig)
++{
++	FB_blit_ok = 0;
++	FB_suspend_req = 1;
++}
+ 
+ static int SDL_getpagesize(void)
+ {
+@@ -672,6 +701,25 @@
+ 		}
+ 	}
+ 
++	/* Multitasking options (see the comment near FB_suspend_req) */
++	if ( SDL_getenv("SDL_FBCON_SHADOW") != NULL ) {
++		shadow_fb = 1;
++	}
++	FB_keepmode = (SDL_getenv("SDL_FBCON_KEEPMODE") != NULL);
++	{
++		const char *s = SDL_getenv("SDL_FBCON_FBBPP");
++		FB_fbbpp = s ? SDL_atoi(s) : 0;
++	}
++	if ( SDL_getenv("SDL_FBCON_SUSPEND") != NULL ) {
++		struct sigaction sa;
++
++		SDL_memset(&sa, 0, sizeof(sa));
++		sa.sa_handler = FB_suspend_handler;
++		sigemptyset(&sa.sa_mask);
++		sa.sa_flags = SA_RESTART;
++		sigaction(SIGUSR1, &sa, NULL);
++	}
++
+ 	if (rotate == FBCON_ROTATE_CW || rotate == FBCON_ROTATE_CCW) {
+ 		current_w = vinfo.yres;
+ 		current_h = vinfo.xres;
+@@ -1006,6 +1054,7 @@
+ 	Uint32 Bmask;
+ 	char *surfaces_mem;
+ 	int surfaces_len;
++	int fbbpp = FB_fbbpp ? FB_fbbpp : bpp;
+ 
+ 	/* Set the terminal into graphics mode */
+ 	if ( FB_EnterGraphicsMode(this) < 0 ) {
+@@ -1029,11 +1078,12 @@
+ 		flags &= ~SDL_DOUBLEBUF;
+ 	}
+ 
+-	if ( (vinfo.xres != width) || (vinfo.yres != height) ||
+-	     (vinfo.bits_per_pixel != bpp) || (flags & SDL_DOUBLEBUF) ) {
++	if ( !FB_keepmode &&
++	     ((vinfo.xres != width) || (vinfo.yres != height) ||
++	      (vinfo.bits_per_pixel != fbbpp) || (flags & SDL_DOUBLEBUF)) ) {
+ 		vinfo.activate = FB_ACTIVATE_NOW;
+ 		vinfo.accel_flags = 0;
+-		vinfo.bits_per_pixel = bpp;
++		vinfo.bits_per_pixel = fbbpp;
+ 		vinfo.xres = width;
+ 		vinfo.xres_virtual = width;
+ 		vinfo.yres = height;
+@@ -1117,6 +1167,10 @@
+ 			blitFunc = (rotate == FBCON_ROTATE_NONE ||
+ 					rotate == FBCON_ROTATE_UD) ?
+ 				FB_blit16 : FB_blit16blocked;
++		} else if (rotate == FBCON_ROTATE_NONE) {
++			/* any other depth: plain row copy, no rotation */
++			FB_copy_bpp = (vinfo.bits_per_pixel + 7) / 8;
++			blitFunc = FB_blitcopy;
+ 		} else {
+ #ifdef FBCON_DEBUG
+ 			fprintf(stderr, "Init vinfo:\n");
+@@ -1463,6 +1517,22 @@
+ 	}
+ }
+ 
++/* Unrotated copy for any depth: src_down_delta is the source width in
++   pixels, FB_copy_bpp the bytes per pixel (set in FB_SetVideoMode) */
++static void FB_blitcopy(Uint8 *byte_src_pos, int src_right_delta, int src_down_delta,
++		Uint8 *byte_dst_pos, int dst_linebytes, int width, int height)
++{
++	int row_bytes = width * FB_copy_bpp;
++	int src_linebytes = src_down_delta * FB_copy_bpp;
++
++	while (height) {
++		SDL_memcpy(byte_dst_pos, byte_src_pos, row_bytes);
++		byte_dst_pos += dst_linebytes;
++		byte_src_pos += src_linebytes;
++		height--;
++	}
++}
++
+ #define BLOCKSIZE_W 32
+ #define BLOCKSIZE_H 32
+ 
+@@ -1505,8 +1575,13 @@
+ 		return;
+ 	}
+ 
+-	if (cache_vinfo.bits_per_pixel != 16) {
+-		SDL_SetError("Shadow copy only implemented for 16 bpp");
++	if (!FB_blit_ok) {
++		/* in the background: keep drawing in RAM, leave the screen alone */
++		return;
++	}
++
++	if (cache_vinfo.bits_per_pixel != 16 && rotate != FBCON_ROTATE_NONE) {
++		SDL_SetError("Shadow rotation only implemented for 16 bpp");
+ 		return;
+ 	}
+ 
+@@ -1607,6 +1682,21 @@
+ 	}
+ }
+ 
++/* Repaint the whole screen from the RAM back buffer (used on resume) */
++void FB_RefreshScreen(_THIS)
++{
++	SDL_Rect r;
++
++	if (!shadow_fb || this->screen == NULL) {
++		return;
++	}
++	r.x = 0;
++	r.y = 0;
++	r.w = cache_vinfo.xres;
++	r.h = cache_vinfo.yres;
++	FB_DirectUpdate(this, 1, &r);
++}
++
+ #ifdef VGA16_FBCON_SUPPORT
+ /* Code adapted with thanks from the XFree86 VGA16 driver! :) */
+ #define writeGr(index, value) \
+--- a/src/video/fbcon/SDL_fbevents.c	2026-11-17 00:16:37.246961049 +0000
++++ b/src/video/fbcon/SDL_fbevents.c	2026-11-17 00:17:12.767904701 +0000
+@@ -31,6 +31,8 @@
+ #include <fcntl.h>
+ #include <errno.h>
+ #include <limits.h>
++#include <signal.h>
++#include <termios.h>
+ 
+ /* For parsing /proc */
+ #include <dirent.h>
+@@ -1037,12 +1039,49 @@
+ 	}
+ }
+ 
++extern void SDL_ResetKeyboard(void);
++
++/* SDL_FBCON_SUSPEND: the supervisor sent SIGUSR1 (see SDL_fbvideo.c).
++   Stop here, at a safe point between frames, until it sends SIGCONT. */
++static void FB_DoSuspend(_THIS)
++{
++	FB_suspend_req = 0;
++	SDL_PrivateAppActive(0, (SDL_APPACTIVE|SDL_APPINPUTFOCUS|SDL_APPMOUSEFOCUS));
++
++	raise(SIGSTOP);		/* returns after SIGCONT */
++
++	/* Back in front. Another SDL app may have changed the console while
++	   we were away, so put the tty back the way we need it, which also
++	   throws away the keys that piled up. */
++	if ( keyboard_fd >= 0 && FB_InGraphicsMode(this) ) {
++		struct termios t;
++
++		if ( tcgetattr(keyboard_fd, &t) == 0 ) {
++			t.c_lflag &= ~(ICANON | ECHO | ISIG);
++			t.c_iflag &= ~(ISTRIP | IGNCR | ICRNL | INLCR | IXOFF | IXON);
++			t.c_cc[VMIN] = 0;
++			t.c_cc[VTIME] = 0;
++			tcsetattr(keyboard_fd, TCSAFLUSH, &t);
++		}
++		ioctl(keyboard_fd, KDSKBMODE, K_MEDIUMRAW);
++		ioctl(keyboard_fd, KDSETMODE, KD_GRAPHICS);
++	}
++	SDL_ResetKeyboard();
++	FB_blit_ok = 1;
++	FB_RefreshScreen(this);
++	SDL_PrivateAppActive(1, (SDL_APPACTIVE|SDL_APPINPUTFOCUS|SDL_APPMOUSEFOCUS));
++}
++
+ void FB_PumpEvents(_THIS)
+ {
+ 	fd_set fdset;
+ 	int max_fd;
+ 	static struct timeval zero;
+ 
++	if ( FB_suspend_req ) {
++		FB_DoSuspend(this);
++	}
++
+ 	do {
+ 		if ( switched_away ) {
+ 			struct vt_stat vtstate;
+--- a/src/video/fbcon/SDL_fbevents_c.h	2026-11-17 00:16:37.248537060 +0000
++++ b/src/video/fbcon/SDL_fbevents_c.h	2026-11-17 00:17:06.447904326 +0000
+@@ -21,8 +21,15 @@
+ */
+ #include "SDL_config.h"
+ 
++#include <signal.h>
++
+ #include "SDL_fbvideo.h"
+ 
++/* Multitasking support, defined in SDL_fbvideo.c */
++extern volatile sig_atomic_t FB_suspend_req;
++extern volatile sig_atomic_t FB_blit_ok;
++extern void FB_RefreshScreen(_THIS);
++
+ /* Variables and functions exported by SDL_sysevents.c to other parts 
+    of the native video subsystem (SDL_sysvideo.c)
+ */

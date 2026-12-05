@@ -1,0 +1,28 @@
+;
+; SDL installation file
+;
+
+; No languages - English by default
+;
+
+;Languages
+&EN
+;Header
+
+#{"hextris"},(0xE00038aa),1,0,0,TYPE=SISAPP
+
+;Localised Vendor name
+%{"JigokuMaster"} : "JigokuMaster"
+
+;Supports Series 60 v 3.0
+[0x101F7961], 0, 0, 0, {"Series60ProductID"}
+;Supports S60 5th Edition
+[0x1028315F], 0, 0, 0, {"Series60ProductID"}
+;Supports Symbian^3
+[0x20022E6D], 0, 0, 0, {"Series60ProductID"}
+
+; files
+"\epoc32\release\gcce\urel\hextris.exe"-"!:\sys\bin\hextris.exe"
+"\epoc32\data\z\resource\apps\hextris.rsc"-"!:\resource\apps\hextris.rsc"
+"\epoc32\data\z\private\10003a3f\import\apps\hextris_reg.rsc"-"!:\private\10003a3f\import\apps\hextris_reg.rsc"
+"..\gfx\hextris_aif.mif"-"!:\resource\apps\hextris_aif.mif"

@@ -1,0 +1,5 @@
+title=Hextris
+description=Puzzle game
+icon=/sd/apps/hextris/hextris.png
+exec=/sd/apps/hextris/hextris
+home=/sd/apps/hextris

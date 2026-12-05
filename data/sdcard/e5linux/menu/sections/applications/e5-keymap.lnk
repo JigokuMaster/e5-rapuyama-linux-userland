@@ -1,0 +1,4 @@
+title=Keymap
+description=Keyboard layout
+exec=/sd/system/bin/e5-keymap
+home=/sd/data

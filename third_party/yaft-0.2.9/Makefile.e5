@@ -1,0 +1,49 @@
+# yaft for the E5, built from the repo.   make -f Makefile.e5   (or "make yaft" at the repo root)
+# output: <repo>/build/e5/bin/yaft
+HERE   := $(dir $(lastword $(MAKEFILE_LIST)))
+REPO   := $(abspath $(HERE)../..)
+HOST   ?= arm-linux-gnueabi
+CROSS  ?= $(HOST)-
+CC     := $(CROSS)gcc
+# mkfont_bdf runs during the build, so it is compiled for the build machine
+HOSTCC ?= cc
+OUT    := $(REPO)/build/e5
+OBJDIR := $(OUT)/obj/third_party/yaft
+BIN    := $(OUT)/bin/yaft
+
+BASE_CFLAGS := -std=c99 -pedantic -Wall -Wextra -O3 -pipe
+ARCH   ?= -march=armv6zk -mtune=arm1176jzf-s -mfpu=vfp -mfloat-abi=softfp
+CFLAGS ?= $(BASE_CFLAGS) $(ARCH)
+LDFLAGS ?= -static -s
+
+HDR = glyph.h yaft.h conf.h color.h parse.h terminal.h util.h \
+	ctrlseq/esc.h ctrlseq/csi.h ctrlseq/osc.h ctrlseq/dcs.h \
+	fb/common.h fb/linux.h fb/freebsd.h fb/netbsd.h fb/openbsd.h
+SRC_HDR = $(filter-out glyph.h,$(HDR))
+
+# If you want to use your favorite fonts, change this line
+# (mkfont_bdf ALIAS BDF...: monospace BDF files of the same size, first glyph wins)
+FONTS = fonts/milkjf_k16.bdf fonts/milkjf_8x16r.bdf fonts/milkjf_8x16.bdf
+
+ifneq ($(wildcard glyph.h),)
+$(warning delete the old ./glyph.h: it would be used instead of the generated one)
+endif
+
+all: $(BIN)
+
+$(OBJDIR)/mkfont_bdf: tools/mkfont_bdf.c tools/mkfont_bdf.h tools/bdf.h tools/util.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(BASE_CFLAGS) $< -o $@
+
+$(OBJDIR)/glyph.h: $(OBJDIR)/mkfont_bdf table/alias $(FONTS)
+	$< table/alias $(FONTS) > $@.tmp
+	mv $@.tmp $@
+
+# configuration: edit conf.h before make
+$(BIN): yaft.c $(SRC_HDR) $(OBJDIR)/glyph.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -I$(OBJDIR) -I. $< -o $@ $(LDFLAGS)
+
+clean:
+	rm -rf $(OBJDIR) $(BIN)
+.PHONY: all clean

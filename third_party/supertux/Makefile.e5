@@ -1,0 +1,59 @@
+# SuperTux for the E5, built from the repo.
+#   make -f Makefile.e5          (or "make supertux" at the repo root)
+#   make -f Makefile.e5 dist     binary + data in <repo>/build/e5/apps/supertux
+HERE          := $(dir $(lastword $(MAKEFILE_LIST)))
+REPO          := $(abspath $(HERE)../..)
+HOST          ?= arm-linux-gnueabi
+CROSS_COMPILE ?= $(HOST)-
+SDK           ?= $(REPO)/_deps/$(HOST)/prefix
+ARCH          ?= -march=armv6zk -mtune=arm1176jzf-s -mfpu=vfp -mfloat-abi=softfp
+
+CXX       := $(CROSS_COMPILE)g++
+STRIP     := $(CROSS_COMPILE)strip
+SDLCONFIG ?= $(SDK)/bin/sdl-config
+
+APP_NAME := supertux
+OUT      := $(REPO)/build/e5
+OBJDIR   := $(OUT)/obj/third_party/$(APP_NAME)
+BIN      := $(OUT)/bin/$(APP_NAME)
+APPDIR   := $(OUT)/apps/$(APP_NAME)
+
+CXXDEFS  = -DGP2X -DRES320X240 -DNOOPENGL -DNOSOUND -DINPUT_SETTINGS
+CXXFLAGS = $(ARCH) $(CXXDEFS) -Wall -O2 -std=gnu++03 \
+           $(shell $(SDLCONFIG) --cflags)
+
+# order matters for static libs: users first, then what they need
+CXXLIBS = -static -L$(SDK)/lib -lSDL_image -lpng -ljpeg -lz \
+          $(shell $(SDLCONFIG) --static-libs)
+
+# not built (as before): music_manager musicref sound
+SRCS = badguy bitmask button collision configfile intro gameloop globals \
+	high_scores level leveleditor lispreader menu particlesystem physic \
+	player scene screen setup special supertux text texture timer title \
+	type world worldmap tile mousecursor resources gameobjs sprite \
+	sprite_manager
+OBJ  = $(SRCS:%=$(OBJDIR)/%.o)
+
+all: $(BIN)
+
+$(BIN): $(OBJ)
+	@mkdir -p $(@D)
+	$(CXX) $^ $(CXXLIBS) -o $@
+
+$(OBJDIR)/%.o: src/%.cpp
+	@test -x "$(SDLCONFIG)" || { echo "no $(SDLCONFIG): build SDL first"; exit 1; }
+	@mkdir -p $(@D)
+	$(CXX) -c $(CXXFLAGS) -MMD -MP $< -o $@
+
+dist: $(BIN)
+	rm -rf $(APPDIR)
+	mkdir -p $(APPDIR)
+	cp $(BIN) $(APPDIR)/
+	$(STRIP) $(APPDIR)/$(APP_NAME)
+	cp -R data $(APPDIR)/
+	cp $(APP_NAME).png $(APPDIR)/
+clean:
+	rm -rf $(OBJDIR) $(BIN) $(APPDIR)
+
+-include $(OBJ:.o=.d)
+.PHONY: all dist clean

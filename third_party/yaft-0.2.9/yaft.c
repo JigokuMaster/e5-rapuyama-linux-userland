@@ -1,0 +1,285 @@
+/* See LICENSE for licence details. */
+/* yaft.c: include main function */
+#include "yaft.h"
+#include "conf.h"
+#include "util.h"
+#include "fb/common.h"
+#include "terminal.h"
+#include "ctrlseq/esc.h"
+#include "ctrlseq/csi.h"
+#include "ctrlseq/osc.h"
+#include "ctrlseq/dcs.h"
+#include "parse.h"
+#include "notty.h"
+
+static int notty;                              /* no console: keys from /dev/input (see notty.h) */
+static volatile sig_atomic_t suspend_req;      /* SIGUSR1 in notty mode: stop and repaint later */
+
+void sig_handler(int signo)
+{
+	sigset_t sigset;
+	/* global */
+	extern volatile sig_atomic_t vt_active;
+	extern volatile sig_atomic_t child_alive;
+	extern volatile sig_atomic_t need_redraw;
+
+	logging(DEBUG, "caught signal! no:%d\n", signo);
+
+	if (signo == SIGCHLD) {
+		child_alive = false;
+		wait(NULL);
+	} else if (signo == SIGUSR1 && notty) {
+		suspend_req = true;        /* the main loop stops between two frames */
+	} else if (signo == SIGUSR1) {
+		if (vt_active) {           /* vt deactivate */
+			vt_active = false;
+			ioctl(STDIN_FILENO, VT_RELDISP, 1);
+
+			if (BACKGROUND_DRAW) { /* update passive cursor */
+				need_redraw = true;
+			} else {               /* sleep until next vt switching */
+				sigfillset(&sigset);
+				sigdelset(&sigset, SIGUSR1);
+				sigsuspend(&sigset);
+			}
+		} else {                   /* vt activate */
+			vt_active   = true;
+			need_redraw = true;
+			ioctl(STDIN_FILENO, VT_RELDISP, VT_ACKACQ);
+		}
+	}
+}
+
+void set_rawmode(int fd, struct termios *save_tm)
+{
+	struct termios tm;
+
+	tm = *save_tm;
+	tm.c_iflag = tm.c_oflag = 0;
+	tm.c_cflag &= ~CSIZE;
+	tm.c_cflag |= CS8;
+	tm.c_lflag &= ~(ECHO | ISIG | ICANON);
+	tm.c_cc[VMIN]  = 1; /* min data size (byte) */
+	tm.c_cc[VTIME] = 0; /* time out */
+	etcsetattr(fd, TCSAFLUSH, &tm);
+}
+
+bool tty_init(struct termios *termios_orig)
+{
+	struct sigaction sigact;
+
+	memset(&sigact, 0, sizeof(struct sigaction));
+	sigact.sa_handler = sig_handler;
+	sigact.sa_flags   = SA_RESTART;
+	esigaction(SIGCHLD, &sigact, NULL);
+
+	if (notty) {                   /* no console to set up */
+		esigaction(SIGUSR1, &sigact, NULL);
+		return true;
+	}
+
+	if (VT_CONTROL) {
+		esigaction(SIGUSR1, &sigact, NULL);
+
+		struct vt_mode vtm;
+		vtm.mode   = VT_PROCESS;
+		vtm.waitv  = 0;
+		vtm.relsig = vtm.acqsig = vtm.frsig = SIGUSR1;
+
+		if (ioctl(STDIN_FILENO, VT_SETMODE, &vtm))
+			logging(WARN, "ioctl: VT_SETMODE failed (maybe here is not console)\n");
+
+		if (FORCE_TEXT_MODE == false) {
+			if (ioctl(STDIN_FILENO, KDSETMODE, KD_GRAPHICS))
+				logging(WARN, "ioctl: KDSETMODE failed (maybe here is not console)\n");
+		}
+	}
+
+	etcgetattr(STDIN_FILENO, termios_orig);
+	set_rawmode(STDIN_FILENO, termios_orig);
+	ewrite(STDIN_FILENO, "\033[?25l", 6); /* make cusor invisible */
+
+	return true;
+}
+
+void tty_die(struct termios *termios_orig)
+{
+ 	/* no error handling */
+	struct sigaction sigact;
+
+	memset(&sigact, 0, sizeof(struct sigaction));
+	sigact.sa_handler = SIG_DFL;
+	sigaction(SIGCHLD, &sigact, NULL);
+
+	if (notty) {
+		sigaction(SIGUSR1, &sigact, NULL);
+		return;
+	}
+
+	if (VT_CONTROL) {
+		sigaction(SIGUSR1, &sigact, NULL);
+
+		struct vt_mode vtm;
+		vtm.mode   = VT_AUTO;
+		vtm.waitv  = 0;
+		vtm.relsig = vtm.acqsig = vtm.frsig = 0;
+
+		ioctl(STDIN_FILENO, VT_SETMODE, &vtm);
+
+		if (FORCE_TEXT_MODE == false)
+			ioctl(STDIN_FILENO, KDSETMODE, KD_TEXT);
+	}
+
+	tcsetattr(STDIN_FILENO, TCSAFLUSH, termios_orig);
+	//fflush(stdout);
+	ewrite(STDIN_FILENO, "\033[?25h", 6); /* make cursor visible */
+}
+
+bool fork_and_exec(int *master, int lines, int cols)
+{
+	extern const char *shell_cmd; /* defined in conf.h */
+	char *shell_env;
+	pid_t pid;
+	struct winsize ws = {.ws_row = lines, .ws_col = cols,
+		/* XXX: this variables are UNUSED (man tty_ioctl),
+			but useful for calculating terminal cell size */
+		.ws_ypixel = CELL_HEIGHT * lines, .ws_xpixel = CELL_WIDTH * cols};
+
+	pid = eforkpty(master, NULL, NULL, &ws);
+	if (pid < 0)
+		return false;
+	else if (pid == 0) { /* child */
+		esetenv("TERM", term_name, 1);
+		if ((shell_env = getenv("SHELL")) != NULL)
+			eexecl(shell_env);
+		else
+			eexecl(shell_cmd);
+		/* never reach here */
+		exit(EXIT_FAILURE);
+	}
+	return true;
+}
+
+int check_fds(fd_set *fds, struct timeval *tv, int input, int master)
+{
+	FD_ZERO(fds);
+	FD_SET(input, fds);
+	FD_SET(master, fds);
+	tv->tv_sec  = 0;
+	tv->tv_usec = SELECT_TIMEOUT;
+	return eselect(master + 1, fds, NULL, NULL, tv);
+}
+
+int check_fds_notty(fd_set *fds, struct timeval *tv, int master)
+{
+	int max;
+	FD_ZERO(fds);
+	FD_SET(master, fds);
+	max = nt_fdset(fds, master);
+	tv->tv_sec  = 0;
+	tv->tv_usec = SELECT_TIMEOUT;
+	return eselect(max + 1, fds, NULL, NULL, tv);
+}
+
+int main()
+{
+	const char *nt_env;
+	uint8_t buf[BUFSIZE];
+	ssize_t size;
+	fd_set fds;
+	struct timeval tv;
+	struct framebuffer_t fb;
+	struct terminal_t term;
+	/* global */
+	extern volatile sig_atomic_t need_redraw;
+	extern volatile sig_atomic_t child_alive;
+	extern struct termios termios_orig;
+
+	/* init */
+	if (setlocale(LC_ALL, "") == NULL) /* for wcwidth() */
+		logging(WARN, "setlocale falied\n");
+
+	if (!fb_init(&fb)) {
+		logging(FATAL, "framebuffer initialize failed\n");
+		goto fb_init_failed;
+	}
+
+	if (!term_init(&term, fb.info.width, fb.info.height)) {
+		logging(FATAL, "terminal initialize failed\n");
+		goto term_init_failed;
+	}
+
+	/* no console to own when stdin is not a terminal (started by escd), or YAFT_NOTTY=1 */
+	nt_env = getenv("YAFT_NOTTY");
+	notty = nt_env ? atoi(nt_env) != 0 : !isatty(STDIN_FILENO);
+	if (notty && nt_init() < 0) {
+		logging(FATAL, "notty: no keymap or no key input device\n");
+		goto tty_init_failed;
+	}
+
+	if (!tty_init(&termios_orig)) {
+		logging(FATAL, "tty initialize failed\n");
+		goto tty_init_failed;
+	}
+
+	/* fork and exec shell */
+	if (!fork_and_exec(&term.fd, term.lines, term.cols)) {
+		logging(FATAL, "forkpty failed\n");
+		goto tty_init_failed;
+	}
+	child_alive = true;
+	if (notty)
+		need_redraw = true;        /* paint the whole screen once */
+
+	/* main loop */
+	while (child_alive) {
+		if (notty && suspend_req) {    /* the task supervisor wants the screen: stop until continued */
+			suspend_req = false;
+			raise(SIGSTOP);
+			nt_drain();            /* keys pressed while we were not in front */
+			need_redraw = true;
+		}
+
+		if (need_redraw) {
+			need_redraw = false;
+			cmap_update(fb.fd, fb.cmap); /* after VT switching, need to restore cmap (in 8bpp mode) */
+			redraw(&term);
+			refresh(&fb, &term);
+		}
+
+		if ((notty ? check_fds_notty(&fds, &tv, term.fd)
+		           : check_fds(&fds, &tv, STDIN_FILENO, term.fd)) == -1)
+			continue;
+
+		if (notty) {
+			nt_read(term.fd, &fds);
+		} else if (FD_ISSET(STDIN_FILENO, &fds)) {
+			if ((size = read(STDIN_FILENO, buf, BUFSIZE)) > 0)
+				ewrite(term.fd, buf, size);
+		}
+		if (FD_ISSET(term.fd, &fds)) {
+			if ((size = read(term.fd, buf, BUFSIZE)) > 0) {
+				if (VERBOSE)
+					ewrite(STDOUT_FILENO, buf, size);
+				parse(&term, buf, size);
+				if (LAZY_DRAW && size == BUFSIZE)
+					continue; /* maybe more data arrives soon */
+				refresh(&fb, &term);
+			}
+		}
+	}
+
+	/* normal exit */
+	tty_die(&termios_orig);
+	term_die(&term);
+	fb_die(&fb);
+	return EXIT_SUCCESS;
+
+	/* error exit */
+tty_init_failed:
+	term_die(&term);
+term_init_failed:
+	fb_die(&fb);
+fb_init_failed:
+	return EXIT_FAILURE;
+}

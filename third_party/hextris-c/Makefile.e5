@@ -1,0 +1,68 @@
+# Hextris for the E5, built from the repo.
+#   make -f Makefile.e5          (or "make hextris" at the repo root)
+#   make -f Makefile.e5 dist     binary in <repo>/build/e5/apps/hextris
+#
+# Expects to live in <repo>/third_party/hextris/ like the SuperTux one, and
+# is run from that directory (core/ and sdl12/ are relative to it).
+HERE          := $(dir $(lastword $(MAKEFILE_LIST)))
+REPO          := $(abspath $(HERE)../..)
+HOST          ?= arm-linux-gnueabi
+CROSS_COMPILE ?= $(HOST)-
+SDK           ?= $(REPO)/_deps/$(HOST)/prefix
+ARCH          ?= -march=armv6zk -mtune=arm1176jzf-s -mfpu=vfp -mfloat-abi=softfp
+
+CC        := $(CROSS_COMPILE)gcc
+STRIP     := $(CROSS_COMPILE)strip
+SDLCONFIG ?= $(SDK)/bin/sdl-config
+
+APP_NAME := hextris
+OUT      := $(REPO)/build/e5
+OBJDIR   := $(OUT)/obj/third_party/$(APP_NAME)
+BIN      := $(OUT)/bin/$(APP_NAME)
+APPDIR   := $(OUT)/apps/$(APP_NAME)
+
+# E5 screen is 320x240.  High scores are written to the current directory
+# unless you override it, e.g.  make -f Makefile.e5 SCORE_FILE=/home/user/hextris.sco
+SCORE_FILE ?=
+CDEFS    = -DHX_DEFAULT_W=320 -DHX_DEFAULT_H=240
+ifneq ($(SCORE_FILE),)
+CDEFS   += -DHX_SCORE_FILE='"$(SCORE_FILE)"'
+endif
+CFLAGS   = $(ARCH) $(CDEFS) -Wall -O2 -std=gnu89 -Icore \
+           $(shell $(SDLCONFIG) --cflags)
+
+# no SDL_image/png/jpeg needed: everything is drawn in software
+CLIBS    = -static -L$(SDK)/lib $(shell $(SDLCONFIG) --static-libs) -lm
+
+CORE_SRCS = hextris hx_render hx_font
+OBJ  = $(CORE_SRCS:%=$(OBJDIR)/%.o) $(OBJDIR)/hx_sdl.o
+
+all: $(BIN)
+
+$(BIN): $(OBJ)
+	@mkdir -p $(@D)
+	$(CC) $^ $(CLIBS) -o $@
+
+$(OBJDIR)/%.o: core/%.c
+	@test -x "$(SDLCONFIG)" || { echo "no $(SDLCONFIG): build SDL first"; exit 1; }
+	@mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -MMD -MP $< -o $@
+
+$(OBJDIR)/%.o: sdl12/%.c
+	@test -x "$(SDLCONFIG)" || { echo "no $(SDLCONFIG): build SDL first"; exit 1; }
+	@mkdir -p $(@D)
+	$(CC) -c $(CFLAGS) -MMD -MP $< -o $@
+
+dist: $(BIN)
+	rm -rf $(APPDIR)
+	mkdir -p $(APPDIR)
+	cp $(BIN) $(APPDIR)/
+	$(STRIP) $(APPDIR)/$(APP_NAME)
+	cp LICENSE.md README.md $(APPDIR)/
+	@if [ -f $(APP_NAME).png ]; then cp $(APP_NAME).png $(APPDIR)/; fi
+
+clean:
+	rm -rf $(OBJDIR) $(BIN) $(APPDIR)
+
+-include $(OBJ:.o=.d)
+.PHONY: all dist clean

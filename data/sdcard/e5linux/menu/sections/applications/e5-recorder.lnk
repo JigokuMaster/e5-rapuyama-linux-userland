@@ -1,0 +1,6 @@
+title=Recorder
+description=Screen recorder
+icon=/sd/menu/icons/recorder.png
+exec=/sd/system/bin/e5-recorder
+home=/sd/data
+params=-d /sd/data

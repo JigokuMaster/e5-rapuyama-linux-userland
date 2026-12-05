@@ -1,0 +1,5 @@
+title=X-plore
+description=File manager
+icon=/sd/apps/xplore/icon.png
+exec=/sd/apps/xplore/xplore
+home=/sd/apps/xplore

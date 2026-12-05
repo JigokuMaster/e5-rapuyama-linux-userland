@@ -1,0 +1,35 @@
+
+# build output and downloaded dependencies
+/build/
+/out/
+/_deps/
+
+# generated or leftover
+*.o
+*.d
+*.a
+*.part
+*.orig
+*.rej
+third_party/yaft*/glyph.h
+
+# archives from the sync workflow, recordings
+*.tar.gz
+*.zip
+.pack-state*
+*.fbz
+
+# editors and system files
+*~
+*.swp
+.vscode/
+.idea/
+.cache/
+compile_commands.json
+.DS_Store
+Thumbs.db
+
+*.sis
+*.sisx
+*.pyc
+
