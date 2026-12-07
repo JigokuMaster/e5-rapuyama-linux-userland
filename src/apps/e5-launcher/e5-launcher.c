@@ -495,6 +495,14 @@ static void home_update(void)
 	lv_label_set_text(bat_l, b);
 }
 
+/* a wallpaper much bigger than the screen takes seconds to decode and makes the home screen hang */
+#define WALL_MAX_W 480
+#define WALL_MAX_H 360
+static int wall_too_big(const lv_image_header_t *hd)
+{
+	return (int)hd->w > WALL_MAX_W || (int)hd->h > WALL_MAX_H;
+}
+
 /* the home screen: wallpaper (a PNG the size of the screen), clock, date, battery */
 static void show_home(void)
 {
@@ -510,7 +518,7 @@ static void show_home(void)
 	home_mode = 1;
 	if (cfg.wall[0] && access(cfg.wall, R_OK) == 0) {
 		ui_lvpath(lp, sizeof lp, cfg.wall);
-		if (lv_image_decoder_get_info(lp, &hd) == LV_RESULT_OK) {
+		if (lv_image_decoder_get_info(lp, &hd) == LV_RESULT_OK && !wall_too_big(&hd)) {
 			wall_img = lv_image_create(lv_screen_active());
 			lv_image_set_src(wall_img, lp);
 			lv_obj_set_pos(wall_img, 0, 0);
@@ -1048,7 +1056,7 @@ static void sections_menu(void)
 static char names[UI_MENU_MAX][64];
 static int cmp_name(const void *a, const void *b) { return strcasecmp(a, b); }
 
-/* names of the sub-directories (kind 0) or font files (kind 1) of <what> in ROOT
+/* names of the sub-directories (kind 0), font files (kind 1) or PNG files (kind 2) of <what> in ROOT
  * and SHARE into names[], each name once */
 static int list_names(const char *what, int kind, int first)
 {
@@ -1070,8 +1078,14 @@ static int list_names(const char *what, int kind, int first)
 			if (de->d_name[0] == '.') continue;
 			snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
 			if (stat(p, &st)) continue;
-			if (!(kind == 0 ? S_ISDIR(st.st_mode) : (S_ISREG(st.st_mode) && x && (!strcasecmp(x, ".ttf") || !strcasecmp(x, ".otf") || !strcasecmp(x, ".bin")))))
+			if (kind == 0) {
+				if (!S_ISDIR(st.st_mode)) continue;
+			} else if (kind == 1) {
+				if (!(S_ISREG(st.st_mode) && x && (!strcasecmp(x, ".ttf") || !strcasecmp(x, ".otf") || !strcasecmp(x, ".bin"))))
+					continue;
+			} else if (!(S_ISREG(st.st_mode) && x && !strcasecmp(x, ".png"))) {
 				continue;
+			}
 			for (i = first; i < n && strcasecmp(names[i], de->d_name); i++) { }
 			if (i == n) cp(names[n++], sizeof names[0], de->d_name);
 		}
@@ -1432,21 +1446,42 @@ static void power_menu(void)
 }
 
 /* ---------------------------------------------------------------- wallpaper of the home screen */
+static void wall_set(const char *path)
+{
+	lv_image_header_t hd;
+	char lp[320];
+	ui_lvpath(lp, sizeof lp, path);
+	if (lv_image_decoder_get_info(lp, &hd) != LV_RESULT_OK) {
+		ui_message("This image can't be read. Use a PNG of 320x240.");
+		return;
+	}
+	if (wall_too_big(&hd)) {
+		ui_message("Image too large. Use a PNG of 320x240.");
+		return;
+	}
+	cp(cfg.wall, sizeof cfg.wall, path);
+	conf_save();
+}
+
 static void wall_done(const char *path, void *ud)
 {
 	(void)ud;
-	cp(cfg.wall, sizeof cfg.wall, path);
-	conf_save();
+	wall_set(path);
 }
 
 static void wall_cb(int id, void *ud)
 {
 	(void)ud;
-	if (id == 1) {
+	if (id >= 10) {
+		char p[400];
+		char rel[96];
+		snprintf(rel, sizeof rel, "wallpapers/%s", names[id - 10]);
+		if (ui_lookup(root, rel, p, sizeof p)) wall_set(p);
+	} else if (id == 1) {
 		char dir[300];
 		if (cfg.wall[0]) dir_of(cfg.wall, dir, sizeof dir);
 		else dir[0] = 0;                       /* the last folder, else $HOME */
-		ui_pick("Wallpaper (PNG, screen size)", dir, "png", 0, wall_done, NULL);
+		ui_pick("Wallpaper (PNG 320x240)", dir, "png", 0, wall_done, NULL);
 	} else if (id == 2) {
 		cfg.wall[0] = 0;
 		conf_save();
@@ -1455,9 +1490,16 @@ static void wall_cb(int id, void *ud)
 
 static void wall_menu(void)
 {
-	ui_mi_t it[2];
-	int n = 0;
-	ui_mi(it, &n, 1, "Choose an image", "", 1);
+	ui_mi_t it[UI_MENU_MAX];
+	int n = 0, i, cnt;
+	cnt = list_names("wallpapers", 2, 0);
+	if (cnt > UI_MENU_MAX - 12) cnt = UI_MENU_MAX - 12;
+	for (i = 0; i < cnt; i++) {
+		char p[400], rel[96];
+		snprintf(rel, sizeof rel, "wallpapers/%s", names[i]);
+		ui_mi(it, &n, 10 + i, names[i], ui_lookup(root, rel, p, sizeof p) && !strcmp(p, cfg.wall) ? "*" : "", 1);
+	}
+	ui_mi(it, &n, 1, "Browse...", "", 1);
 	ui_mi(it, &n, 2, "None", "", cfg.wall[0] != 0);
 	ui_menu("Wallpaper", it, n, 0, wall_cb, NULL);
 }

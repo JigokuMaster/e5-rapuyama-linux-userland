@@ -4,7 +4,7 @@ A small Linux userland for the **Nokia E5-00** (RapuYama v1, ARM1176JZF-S, about
 320x240 screen, QWERTY or AZERTY keyboard).
 
 It is made for Symbian users who want to try Linux without repartitioning or formatting their
-memory card. The userland lives in one folder on a FAT32 card, `E:\e5linux\`, next to your Symbian
+memory card. The userland lives in one folder on a FAT32 card, `E:\e5linux-userland\`, next to your Symbian
 files. It has its own launcher, a task switcher and a few apps, all driven by the keyboard. The
 look and feel is inspired by Symbian S60 and GMenu2X.
 
@@ -38,7 +38,7 @@ damaged phone or any other harm caused by this software.** It comes with no warr
 
 - A FAT32 card does **not** need to be formatted, and your Symbian data can stay on it.
 - Use it with caution anyway. Linux mounts the **whole card** with write access (at `/card`), not
-  only the `e5linux` folder. A bug, a wrong command or a crash can damage any file on it.
+  only the `e5linux-userland` folder. A bug, a wrong command or a crash can damage any file on it.
 - **Back up the card first.**
 - Do not remove the battery while Linux is running (the card slot is under it). FAT32 has no
   journal.
@@ -52,7 +52,7 @@ This system has **no security model**. Treat it like an unlocked device.
 |---|---|
 | Everything runs as root | Any app or script can read, change or delete anything. FAT32 has no file permissions. |
 | USB shell without a password | If the USB shell is enabled in your boot build, anyone who plugs the phone into a computer gets a root shell on the USB serial port. |
-| Wi-Fi key on the card | The saved network is kept in `e5linux/data/wpa_supplicant.conf`. The clear text password is removed, but the stored key is enough to join the network. Anyone who reads the card can take it. |
+| Wi-Fi key on the card | The saved network is kept in `e5linux-userland/data/wpa_supplicant.conf`. The clear text password is removed, but the stored key is enough to join the network. Anyone who reads the card can take it. |
 | FTP server | The default command allows **anonymous read and write access to the whole filesystem, as root**, without encryption. Start it only on a network you trust and stop it after use. |
 | Programs on the card | Whoever can write to the card can replace the programs that run as root at the next boot. |
 
@@ -64,7 +64,7 @@ Do not store passwords or private files on this setup, and do not use it on publ
 - Keyboard-driven launcher with sections, grid and list views, themes, fonts and wallpaper
 - Multitasking with a task list: switch between running apps, or end them (the launcher and up to
   31 apps, as memory allows)
-- Terminal, file manager (X-plore), network, keymap and screen recorder apps
+- Terminal, file manager (X-plore), network, keyboard layout and screen recorder apps
 - SuperTux and Hextris
 - Wi-Fi (WPA/WPA2, one saved network), power save switch, FTP server
 - Screen timeout and keyboard light settings
@@ -82,20 +82,20 @@ Do not store passwords or private files on this setup, and do not use it on publ
 
 1. Back up your memory card.
 2. Install the boot files by following the rapuyama-linux documentation.
-3. Get `e5linux.zip` (or build it, see [Building](#building)).
-4. Extract it to the root of the card, so that you have `E:\e5linux\system\`.
+3. Get `e5linux-userland.zip` (or build it, see [Building](#building)).
+4. Extract it to the root of the card, so that you have `E:\e5linux-userland\system\`.
 5. Boot Linux from the loader. The launcher starts by itself.
 
 ### Updating
 
-Replace `e5linux/system/` (and `e5linux/apps/` if the apps changed). Keep `data/` and your own
+Replace `e5linux-userland/system/` (and `e5linux-userland/apps/` if the apps changed). Keep `data/` and your own
 files in `kmaps/`. Copy `menu/` only if you are happy to overwrite your own menu entries, themes
 and fonts (`menu/themes/`, `menu/fonts/`).
 
 ## Card layout
 
 ```
-E:\e5linux\            seen as /sd in Linux (the whole card is /card)
+E:\e5linux-userland\  seen as /sd in Linux (the whole card is /card)
   system/bin/          programs
   system/share/        files shipped with the system, including the built-in themes
   system/session/      start-session.sh
@@ -208,7 +208,7 @@ A front end for the `wifi` script:
 - Wi-Fi power save (off by default: the `wl1251` chip misses beacons with it on)
 - FTP server, with editable folder, port and command (read the [warning](#security) first)
 
-### Keymap (`e5-keymap`)
+### Keyboard (`e5-keymap`)
 
 Loads a keyboard layout from `kmaps/*.kmap` and remembers it. The choice is applied again at every
 start. Also usable from a shell: `e5-keymap --list`, `e5-keymap --apply`.
@@ -250,6 +250,19 @@ To add a theme, create `menu/themes/NAME/theme.conf`. A theme can set:
 - `wallpaper`
 
 Built-in fonts are Montserrat. You can add TTF, OTF or LVGL `.bin` fonts in `menu/fonts/`.
+
+### Wallpapers
+
+The home screen wallpaper is a PNG, and it **should be exactly 320x240** (the screen size). Larger
+images take seconds to decode and make the home screen hang, so the launcher refuses images bigger
+than 480x360.
+
+| Folder | Use |
+|---|---|
+| `menu/wallpapers/` | **Yours.** Listed in *Menu > Wallpaper*. |
+| `system/share/wallpapers/` | Shipped with the system and replaced by updates. Also listed. |
+
+*Menu > Wallpaper > Browse...* picks a PNG from anywhere on the card.
 
 The other apps follow the **colours** of the chosen theme, read when they start.
 
@@ -378,7 +391,7 @@ static, built for `-march=armv6zk -mfpu=vfp -mfloat-abi=softfp`.
 scripts/fetch-lvgl.sh                 # LVGL 9.6.0
 third_party/SDL-1.2.15/build.sh       # patched SDL, must come first
 scripts/build-sdl-libs.sh             # zlib, libpng, jpeg, FreeType, SDL_image/ttf/gfx
-make sdcard                           # build everything, creates out/e5linux and out/e5linux.zip
+make sdcard                           # build everything, creates out/e5linux-userland and out/e5linux-userland.zip
 ```
 
 | Command | Result |
@@ -392,6 +405,10 @@ make sdcard                           # build everything, creates out/e5linux an
 X-plore sources are looked for in `.`, `X-plore` or `../X-plore` (the folder containing
 `Include/`). Check the end of the `make sdcard` output: programs that were not built are listed as
 left out.
+
+`tools/memtest.c` is a small program for testing memory behaviour on the phone: it allocates and
+frees a buffer step by step and prints `/proc/meminfo` at each step. The build command is in its
+header.
 
 ## Known limitations
 
@@ -408,7 +425,9 @@ left out.
 ## Credits
 
 - Kernel, boot files and Alpine rootfs: Kapina-Dev (rapuyama-linux).
-- Icons of the LVGL apps: Mert Çakır. The licence of the icons has not been agreed yet.
+- Wallpaper: fluffleswaffles.
+- Icons of the LVGL apps: Mert Çakır. The Network and Keyboard icons were drawn afterwards in the
+  same style, with AI help. The licence of the icons has not been agreed yet.
 - X-plore: Lonely Cat Games.
 - Hextris: Logan Engstrom and Garrett Finucane.
 - SuperTux, SDL, yaft and LVGL: their respective authors, see Licences below.

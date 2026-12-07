@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <time.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <dirent.h>
 #include <pthread.h>
 #include <sys/stat.h>
@@ -247,9 +248,10 @@ public:
    FILE *f;
    C_file::E_FILE_MODE mode;
    dword size;                         //file size when opened for reading
+   char *membuf;                       //content of a file that reports size 0 (procfs, sysfs), read at open
 
-   C_file_imp(FILE *_f, C_file::E_FILE_MODE m, dword sz): f(_f), mode(m), size(sz){}
-   ~C_file_imp(){ if(f) fclose(f); }
+   C_file_imp(FILE *_f, C_file::E_FILE_MODE m, dword sz, char *mb = NULL): f(_f), mode(m), size(sz), membuf(mb){}
+   ~C_file_imp(){ if(f) fclose(f); free(membuf); }
 
    virtual C_file::E_FILE_MODE GetMode() const{ return mode; }
    virtual bool Read(void *mem, dword len){
@@ -304,6 +306,36 @@ bool C_file::Open(const wchar *fname, dword file_mode){
          struct stat st;
          if(stat(path, &st) || !S_ISREG(st.st_mode))
             return false;
+         if(st.st_size==0){
+                              //procfs/sysfs files say "0 bytes" but have content: read it now and serve it from memory
+            int fd = open(path, O_RDONLY | O_NONBLOCK);
+            if(fd>=0){
+               const size_t MAXLEN = 8*1024*1024;
+               size_t cap = 8192, len = 0;
+               char *buf = (char*)malloc(cap);
+               while(buf){
+                  if(len==cap){
+                     if(cap>=MAXLEN) break;
+                     char *nb = (char*)realloc(buf, cap*2);
+                     if(!nb) break;
+                     buf = nb;
+                     cap *= 2;
+                  }
+                  ssize_t n = read(fd, buf+len, cap-len);
+                  if(n<=0) break;     //EOF, error, or would block
+                  len += (size_t)n;
+               }
+               close(fd);
+               if(buf && len){
+                  FILE *mf = fmemopen(buf, len, "rb");
+                  if(mf){
+                     imp = new C_file_imp(mf, FILE_READ, dword(len), buf);
+                     return true;
+                  }
+               }
+               free(buf);
+            }
+         }
          FILE *f = fopen(path, "rb");
          if(!f) return false;
          imp = new C_file_imp(f, FILE_READ, st.st_size>0xffffffffLL ? 0xffffffffu : dword(st.st_size));

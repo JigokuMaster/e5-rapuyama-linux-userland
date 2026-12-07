@@ -17,7 +17,7 @@
  *   e5-recorder [-d OUTDIR] [-f FBDEV]            (-F FONT is accepted and ignored: LVGL has its own fonts)
  *   -d  where the recordings go (default /sd), named rec001.fbz, rec002.fbz, ...
  *   -f  framebuffer device (default /dev/fb0; "demo" = no capture, a fake recorder to try the GUI)
- *       The SDL build uses "demo".
+ *       The SDL build (Termux) uses "demo".
  *
  * Output: OUTFILE.fbz = 32-byte header (all little-endian uint32: magic "FBZ1", width, height,
  * frames, real fps x 1000, words per frame, words in the stream, 0) + the delta stream:
@@ -46,9 +46,14 @@
 #include <sys/mman.h>
 #include <linux/fb.h>
 #include "lvapp.h"
-#include "lvtheme.h"
 
 #define STATE_FILE "/tmp/fbrec.state"
+
+/* How the screen is read: 0 = pread() on /dev/fb0 (like dd), 1 = mmap() of the frame buffer
+ * (the old method). Build with -DREC_FB_MMAP=1 to go back. */
+#ifndef REC_FB_MMAP
+#define REC_FB_MMAP 0
+#endif
 
 /* ------------------------------------------------------------------------------------ */
 /* ------------------------------------------------------------------------------------ */
@@ -188,9 +193,14 @@ static int run_capture(struct rec *r)
 	h = vi.yres;
 	bpp = vi.bits_per_pixel;
 	if (bpp != 16 && bpp != 32) FAIL("unsupported_bpp");
+#if REC_FB_MMAP
 	map = mmap(NULL, fi.smem_len, PROT_READ, MAP_SHARED, fd, 0);
 	if (map == MAP_FAILED) FAIL("mmap_failed");
 	base = map + (size_t)vi.yoffset * fi.line_length;
+#else
+	(void)map;
+	base = NULL;
+#endif
 	rs = vi.red.offset;
 	gs = vi.green.offset;
 	bs = vi.blue.offset;
@@ -246,7 +256,13 @@ static int run_capture(struct rec *r)
 		else if (t > target + period) behind++;
 		ts[i] = now_ns();
 		for (y = 0; y < h; y++) {
+#if REC_FB_MMAP
 			memcpy(row, base + (size_t)y * fi.line_length, (size_t)w * (bpp / 8));
+#else
+			if (pread(fd, row, (size_t)w * (bpp / 8),
+				  (off_t)((size_t)(vi.yoffset + y) * fi.line_length)) != (ssize_t)((size_t)w * (bpp / 8)))
+				memset(row, 0, (size_t)w * (bpp / 8));
+#endif
 			if (bpp == 16) {
 				memcpy(dst, row, (size_t)w * 2); /* assumes the fb itself is RGB565 */
 			} else {
@@ -419,6 +435,19 @@ static int is_running(const struct st *s)
 /* ------------------------------------------------------------------------------------ */
 /* GUI (same look as e5-network)                                                           */
 /* ------------------------------------------------------------------------------------ */
+#define C_BG     0x0f141a
+#define C_HEAD1  0x1e6fd0
+#define C_HEAD2  0x13478a
+#define C_ROW    0x1b2430
+#define C_SEL    0x2196f3
+#define C_TEXT   0xeceff1
+#define C_DIM    0x8a97a6
+#define C_GOOD   0x66bb6a
+#define C_WARN   0xffb74d
+#define C_BAD    0xef5350
+#define C_BAR1   0x2b3646
+#define C_BAR2   0x161d27
+#define C_TRACK  0x3a4656
 
 static lv_group_t *grp;
 static lv_obj_t *sink, *lsk, *rsk, *head, *content;
@@ -474,11 +503,11 @@ static void row(int y, int h, int selected, const char *label, const char *value
 {
 	lv_obj_t *r = box(content, 8, y, 304, h - 4, selected ? C_SEL : C_ROW), *l;
 	lv_obj_set_style_radius(r, 8, 0);
-	l = text(r, label, &lv_font_montserrat_16, lcolor ? lcolor : selected ? C_SELTEXT : C_TEXT, 12, (h - 4 - 19) / 2);
+	l = text(r, label, &lv_font_montserrat_16, lcolor ? lcolor : C_TEXT, 12, (h - 4 - 19) / 2);
 	lv_obj_set_width(l, value ? 150 : 280);
 	lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
 	if (value) {
-		l = text(r, value, &lv_font_montserrat_16, vcolor ? vcolor : (selected ? C_SELTEXT : C_WARN), 0, 0);
+		l = text(r, value, &lv_font_montserrat_16, vcolor ? vcolor : (selected ? 0xffffff : C_WARN), 0, 0);
 		lv_obj_align(l, LV_ALIGN_RIGHT_MID, -10, 0);
 	}
 }
@@ -530,7 +559,7 @@ static void render_set(void)
 	row(60, 28, sel == 2, "RAM budget", v, 0, 0);
 	snprintf(v, sizeof v, sel == 3 ? "< %d s >" : "%d s", v_delay);
 	row(88, 28, sel == 3, "Start delay", v, 0, 0);
-	row(116, 28, sel == 4, "Start recording", NULL, 0, sel == 4 ? C_SELTEXT : C_GOOD);
+	row(116, 28, sel == 4, "Start recording", NULL, 0, sel == 4 ? 0xffffff : C_GOOD);
 	{                                    /* a red record dot */
 		lv_obj_t *d = box(content, 0, 0, 10, 10, C_BAD);
 		lv_obj_set_style_radius(d, 5, 0);
@@ -623,7 +652,7 @@ static void render_stat(void)
 	stat_n = nitems;
 	if (sel >= nitems) sel = 0;
 	for (k = 0; k < nitems; k++)
-		row(176 - (nitems - k) * 28, 28, k == sel, items[k], NULL, 0, k == sel ? C_SELTEXT : lc[k]);
+		row(176 - (nitems - k) * 28, 28, k == sel, items[k], NULL, 0, k == sel ? 0xffffff : lc[k]);
 	softkeys("Select", stat_run ? "Close" : "OK");
 }
 
@@ -784,7 +813,6 @@ int main(int argc, char **argv)
 #endif
 	if (strcmp(fbdev_path, "demo")) fb_size(fbdev_path, &fw, &fh);
 
-	lvth_load();
 	if (lva_init(1, argv, &grp) < 0)         /* our own switches are not the framebuffer / keypad arguments */
 		return 1;
 	{
@@ -800,8 +828,8 @@ int main(int argc, char **argv)
 		bar = box(scr, 0, 208, 320, 32, C_BAR1);
 		lv_obj_set_style_bg_grad_color(bar, lv_color_hex(C_BAR2), 0);
 		lv_obj_set_style_bg_grad_dir(bar, LV_GRAD_DIR_VER, 0);
-		lsk = text(bar, "Change", &lv_font_montserrat_16, C_TEXT, 12, 6);
-		rsk = text(bar, "Exit", &lv_font_montserrat_16, C_TEXT, 0, 6);
+		lsk = text(bar, "Change", &lv_font_montserrat_16, 0xffffff, 12, 6);
+		rsk = text(bar, "Exit", &lv_font_montserrat_16, 0xffffff, 0, 6);
 		lv_obj_align(rsk, LV_ALIGN_TOP_RIGHT, -12, 6);
 		sink = lv_obj_create(scr);
 		lv_obj_set_size(sink, 1, 1);

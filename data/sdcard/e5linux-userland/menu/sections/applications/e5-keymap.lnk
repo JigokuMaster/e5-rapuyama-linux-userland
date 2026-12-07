@@ -1,4 +1,5 @@
-title=Keymap
+title=Keyboard
 description=Keyboard layout
+icon=/sd/menu/icons/Keyboard.png
 exec=/sd/system/bin/e5-keymap
 home=/sd/data

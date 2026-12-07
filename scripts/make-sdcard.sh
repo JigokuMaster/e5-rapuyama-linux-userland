@@ -1,6 +1,6 @@
 #!/bin/sh
-# Stage the card folder: data/sdcard/e5linux plus the built programs.
-#   scripts/make-sdcard.sh        -> out/e5linux/ and out/e5linux.zip
+# Stage the card folder: data/sdcard/e5linux-userland plus the built programs.
+#   scripts/make-sdcard.sh        -> out/e5linux-userland/ and out/e5linux-userland.zip
 # Build first: make TARGET=e5, and "make third_party" for yaft, SuperTux, X-plore, Hextris.
 # env: HOST (arm-linux-gnueabi)   VERSION (git describe, else the date)
 set -eu
@@ -8,9 +8,9 @@ set -eu
 REPO=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 HOST=${HOST:-arm-linux-gnueabi}
 BUILD=$REPO/build/e5
-TEMPLATE=$REPO/data/sdcard/e5linux
+TEMPLATE=$REPO/data/sdcard/e5linux-userland
 OUT=$REPO/out
-CARD=$OUT/e5linux
+CARD=$OUT/e5linux-userland
 VERSION=${VERSION:-$(git -C "$REPO" describe --tags --always --dirty 2>/dev/null || date +%Y%m%d)}
 
 REQUIRED="e5-taskd e5-launcher e5-tasks"
@@ -25,7 +25,7 @@ for p in $REQUIRED; do
 	[ -f "$BUILD/bin/$p" ] || die "$BUILD/bin/$p missing: run make TARGET=e5"
 done
 
-rm -rf "$CARD" "$OUT/e5linux.zip"
+rm -rf "$CARD" "$OUT/e5linux-userland.zip"
 mkdir -p "$CARD"
 cp -R "$TEMPLATE/." "$CARD/"
 find "$CARD" -name .gitkeep -exec rm -f {} +
@@ -51,8 +51,8 @@ done
 echo "$VERSION" > "$CARD/system/VERSION"
 
 if command -v zip >/dev/null; then
-	( cd "$OUT" && zip -qr e5linux.zip e5linux )
-	echo "created $OUT/e5linux.zip"
+	( cd "$OUT" && zip -qr e5linux-userland.zip e5linux-userland )
+	echo "created $OUT/e5linux-userland.zip"
 else
 	echo "zip not found: no archive made"
 fi

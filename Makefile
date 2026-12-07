@@ -9,7 +9,7 @@
 # first: scripts/fetch-lvgl.sh
 #   make yaft supertux xplore hextris   third party programs (cross build; need SDL first)
 #   make third_party              all four, ready to copy in build/e5/{bin,apps}
-#   make sdcard                   build everything and stage out/e5linux{,.zip}
+#   make sdcard                   build everything and stage out/e5linux-userland{,.zip}
 # src/* programs are Linux only, so they are built for TARGET=e5 only.
 # output: build/$(TARGET)/bin/
 TARGET ?= e5
