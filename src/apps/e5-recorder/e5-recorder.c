@@ -49,10 +49,10 @@
 
 #define STATE_FILE "/tmp/fbrec.state"
 
-/* How the screen is read: 0 = pread() on /dev/fb0 (like dd), 1 = mmap() of the frame buffer
- * (the old method). Build with -DREC_FB_MMAP=1 to go back. */
+/* How the screen is read: 1 = mmap() of the frame buffer (default), 0 = pread() on /dev/fb0
+ * (like dd). Build with -DREC_FB_MMAP=0 to use pread(). */
 #ifndef REC_FB_MMAP
-#define REC_FB_MMAP 0
+#define REC_FB_MMAP 1
 #endif
 
 /* ------------------------------------------------------------------------------------ */

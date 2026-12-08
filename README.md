@@ -81,7 +81,8 @@ Do not store passwords or private files on this setup, and do not use it on publ
 ## Installation
 
 1. Back up your memory card.
-2. Install the boot files by following the rapuyama-linux documentation.
+2. Install the boot files by following the rapuyama-linux documentation. A release of this repository
+   also carries the kernel `Image`, the device tree `e5.dts` and the `LinuxE5.sis` loader.
 3. Get `e5linux-userland.zip` (or build it, see [Building](#building)).
 4. Extract it to the root of the card, so that you have `E:\e5linux-userland\system\`.
 5. Boot Linux from the loader. The launcher starts by itself.
@@ -425,9 +426,9 @@ header.
 ## Credits
 
 - Kernel, boot files and Alpine rootfs: Kapina-Dev (rapuyama-linux).
-- Wallpaper: fluffleswaffles.
+- Wallpaper, and the fix for the "lost" free memory (`percpu_pagelist_high_fraction`): fluffleswaffles.
 - Icons of the LVGL apps: Mert Çakır. The Network and Keyboard icons were drawn afterwards in the
-  same style, with AI help. The licence of the icons has not been agreed yet.
+  same style, with AI help.
 - X-plore: Lonely Cat Games.
 - Hextris: Logan Engstrom and Garrett Finucane.
 - SuperTux, SDL, yaft and LVGL: their respective authors, see Licences below.

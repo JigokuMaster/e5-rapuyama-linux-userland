@@ -9,10 +9,15 @@ SD=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 mkdir -p "$SD/data"
 cd "$SD/data" || exit 1
 export PATH="$SD/system/bin:$PATH"
+
+# Linux 6.7+ without SMP lets the per-CPU page cache grow to 1/8 of the RAM (about 22 MB here).
+# Freed memory then hides in it and "free" looks lower than it is. 1/128 keeps about 1.7 MB.
+# Found by fluffleswaffles.
+echo 128 > /proc/sys/vm/percpu_pagelist_high_fraction 2>/dev/null
 export HOME="$SD/data" TERM=linux
 
-# the user's files on the card: themes/ and fonts/ (the apps look there first),
-# kmaps/*.kmap for e5-keymap, data/ for settings
+# the user's files on the card: kmaps/*.kmap for e5-keymap, data/ for settings
+# (themes, fonts and wallpapers are in menu/ and system/share/)
 export E5_ROOT="$SD"
 export LVLAYOUT_DIR="$SD/kmaps"
 export LVLAYOUT_STATE="$SD/data/kmap.current"
