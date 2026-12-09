@@ -40,6 +40,10 @@ def find_ci(base, rel):
 
 def main():
     src, dst = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+    cwd = os.getcwd()
+    def inside(a, b): return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
+    if dst == os.sep or inside(cwd, dst) or inside(src, dst):
+        sys.exit("refusing to use %r as stage directory (it is, or contains, the current directory or the X-plore tree)" % dst)
     if os.path.exists(dst): shutil.rmtree(dst)
     os.makedirs(dst)
     for d in COPY:

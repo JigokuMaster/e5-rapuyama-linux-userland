@@ -128,8 +128,7 @@ The softkey, call key and Backspace actions above are those of the launcher.
 
 ### Installing packages (apk)
 
-The root filesystem is Alpine, which uses the `apk` package manager. **This has not been tested on
-this setup.**
+The root filesystem is Alpine, which uses the `apk` package manager.
 
 - The root filesystem runs from RAM, so installed packages are **lost at reboot** and take up
   memory.
